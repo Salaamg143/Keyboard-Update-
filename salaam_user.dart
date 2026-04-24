@@ -18,6 +18,9 @@ const String _profileB64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwADhQGAWjR9awAAAABJRU5ErkJggg==';
 Uint8List get profileBytes => base64Decode(_profileB64);
 
+// ─── Persisted Device Key (1 key per device, no refresh) ────────────────────
+String? _persistedDeviceKey;
+
 // ─── Theme System ───────────────────────────────────────────────────────────
 class AppTheme {
   final String name;
@@ -363,6 +366,7 @@ class _AuthGateState extends State<AuthGate> {
   bool _loading = true;
   bool _isActive = false;
   String _banMessage = '';
+  bool _autoChecking = false;
 
   @override
   void initState() {
@@ -370,15 +374,45 @@ class _AuthGateState extends State<AuthGate> {
     _initKey();
   }
 
-  Future<void> _initKey() async {
-    // Generate or retrieve device key
-    // In a real app, use shared_preferences or device_info to persist
-    // For now, generate and register with Firebase
-    _deviceKey = _generateDeviceKey();
+  void _startAutoCheck() {
+    if (_autoChecking) return;
+    _autoChecking = true;
+    _autoCheckStatus();
+  }
 
-    // Try to register this key in Firebase
+  Future<void> _autoCheckStatus() async {
+    while (_autoChecking && mounted && !_isActive) {
+      await Future.delayed(const Duration(seconds: 5));
+      if (!mounted || _isActive) break;
+      final data = await FirebaseHelper.get('users/$_deviceKey');
+      if (data != null && data['active'] == true && mounted) {
+        setState(() => _isActive = true);
+        _autoChecking = false;
+        _checkForUpdate();
+        return;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoChecking = false;
+    super.dispose();
+  }
+
+  Future<void> _initKey() async {
+    // Reuse existing key if already generated in this session (1 key per device)
+    if (_persistedDeviceKey != null) {
+      _deviceKey = _persistedDeviceKey!;
+    } else {
+      _deviceKey = _generateDeviceKey();
+      _persistedDeviceKey = _deviceKey;
+    }
+
+    // Check Firebase for this key
     final existing = await FirebaseHelper.get('users/$_deviceKey');
     if (existing == null) {
+      // New device - register key with Firebase
       await FirebaseHelper.put('users/$_deviceKey', {
         'key': _deviceKey,
         'name': 'Salaam',
@@ -388,11 +422,17 @@ class _AuthGateState extends State<AuthGate> {
         'registeredAt': DateTime.now().toIso8601String(),
         'lastSeen': DateTime.now().toIso8601String(),
       });
+      setState(() => _loading = false);
     } else {
+      // Update last seen
+      FirebaseHelper.put(
+          'users/$_deviceKey/lastSeen', DateTime.now().toIso8601String());
+
       final banned = existing['banned'] == true;
       final active = existing['active'] == true;
       if (banned) {
-        _banMessage = (existing['banMessage'] ?? 'You have been banned.').toString();
+        _banMessage =
+            (existing['banMessage'] ?? 'You have been banned.').toString();
         setState(() {
           _loading = false;
           _isActive = false;
@@ -407,8 +447,8 @@ class _AuthGateState extends State<AuthGate> {
         _checkForUpdate();
         return;
       }
+      setState(() => _loading = false);
     }
-    setState(() => _loading = false);
   }
 
   Future<void> _checkForUpdate() async {
@@ -534,84 +574,151 @@ class _AuthGateState extends State<AuthGate> {
     }
 
     if (!_isActive) {
+      _startAutoCheck();
       return Scaffold(
           backgroundColor: kT.bg,
-          body: Center(
-              child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                                color: kT.accent.withOpacity(0.1),
-                                shape: BoxShape.circle),
-                            child: Icon(Icons.key_rounded,
-                                color: kT.accent, size: 56)),
-                        const SizedBox(height: 24),
-                        Text('Activation Required',
-                            style: TextStyle(
-                                color: kT.textDark,
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 12),
-                        Text('Share this key with admin to activate your app',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                color: kT.textDark.withOpacity(0.6),
-                                fontSize: 14)),
-                        const SizedBox(height: 20),
-                        Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 20, vertical: 14),
-                            decoration: BoxDecoration(
-                                color: kT.dark,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: kT.accent, width: 2)),
-                            child: SelectableText(_deviceKey,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                              color: kT.accent.withOpacity(0.1),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                    color: kT.accent.withOpacity(0.15),
+                                    blurRadius: 30,
+                                    spreadRadius: 5)
+                              ]),
+                          child: Icon(Icons.key_rounded,
+                              color: kT.accent, size: 52)),
+                      const SizedBox(height: 28),
+                      Text('Activation Required',
+                          style: TextStyle(
+                              color: kT.textDark,
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 10),
+                      Text('Share this key with admin to activate your app',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              color: kT.textDark.withOpacity(0.6),
+                              fontSize: 14,
+                              height: 1.4)),
+                      const SizedBox(height: 28),
+                      Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 18),
+                          decoration: BoxDecoration(
+                              color: kT.dark,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                  color: kT.accent.withOpacity(0.5), width: 2),
+                              boxShadow: [
+                                BoxShadow(
+                                    color: kT.dark.withOpacity(0.2),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4))
+                              ]),
+                          child: Column(children: [
+                            Text('YOUR KEY',
+                                style: TextStyle(
+                                    color: kT.textLight.withOpacity(0.5),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 2)),
+                            const SizedBox(height: 8),
+                            SelectableText(_deviceKey,
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                     color: kT.accent,
-                                    fontSize: 18,
+                                    fontSize: 20,
                                     fontWeight: FontWeight.bold,
-                                    letterSpacing: 1.5))),
-                        const SizedBox(height: 16),
-                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          ElevatedButton.icon(
-                              onPressed: () {
-                                Clipboard.setData(ClipboardData(text: _deviceKey));
-                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                    content: const Text('Key Copied!'),
-                                    backgroundColor: kT.dark,
-                                    behavior: SnackBarBehavior.floating));
-                              },
-                              icon: const Icon(Icons.copy, size: 18),
-                              label: const Text('Copy Key'),
-                              style: ElevatedButton.styleFrom(
-                                  backgroundColor: kT.accent,
-                                  foregroundColor: kT.dark)),
-                          const SizedBox(width: 12),
-                          OutlinedButton.icon(
-                              onPressed: () {
-                                _openUrl('https://t.me/salaamg143');
-                              },
-                              icon: Icon(Icons.send, size: 18, color: kT.accent),
-                              label: Text('Contact Admin',
-                                  style: TextStyle(color: kT.accent)),
-                              style: OutlinedButton.styleFrom(
-                                  side: BorderSide(color: kT.accent))),
-                        ]),
-                        const SizedBox(height: 24),
-                        TextButton(
+                                    letterSpacing: 2)),
+                          ])),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
                             onPressed: () {
-                              setState(() {
-                                _loading = true;
-                              });
-                              _initKey();
+                              Clipboard.setData(
+                                  ClipboardData(text: _deviceKey));
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(SnackBar(
+                                      content:
+                                          const Text('Key Copied!'),
+                                      backgroundColor: kT.dark,
+                                      behavior:
+                                          SnackBarBehavior.floating));
                             },
-                            child: Text('Refresh Status',
-                                style: TextStyle(color: kT.accent))),
-                      ]))));
+                            icon: const Icon(Icons.copy, size: 18),
+                            label: const Text('Copy Key'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: kT.accent,
+                                foregroundColor: kT.dark,
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(12)))),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                            onPressed: () {
+                              _openUrl('https://t.me/salaamg143');
+                            },
+                            icon: Icon(Icons.send,
+                                size: 18, color: kT.accent),
+                            label: Text('Contact Admin',
+                                style: TextStyle(color: kT.accent)),
+                            style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: kT.accent),
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(12)))),
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    color: kT.accent.withOpacity(0.5),
+                                    strokeWidth: 2)),
+                            const SizedBox(width: 8),
+                            Text('Auto-checking activation...',
+                                style: TextStyle(
+                                    color: kT.textDark.withOpacity(0.4),
+                                    fontSize: 12)),
+                          ]),
+                      const SizedBox(height: 8),
+                      TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _loading = true;
+                            });
+                            _initKey();
+                          },
+                          child: Text('Refresh Now',
+                              style: TextStyle(
+                                  color: kT.accent,
+                                  fontWeight: FontWeight.w600))),
+                    ]),
+              ),
+            ),
+          ));
     }
 
     return MainScreen(deviceKey: _deviceKey);
