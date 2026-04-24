@@ -1,5 +1,6 @@
 // SALAAM S2 — Complete Flutter User App
 // Firebase Realtime DB: https://salaam-6576c-default-rtdb.firebaseio.com/
+// NOTE: Add 'shared_preferences: ^2.2.0' to pubspec.yaml dependencies
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:math';
@@ -7,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const SalaamApp());
 
@@ -260,6 +262,9 @@ const List<Map<String, String>> kAllCatsTabs = [
 
 const Set<String> kTemplateTabs = {'cat_2', 'cat_3', 'cat_4', 'cat_5', 'SAVED'};
 
+// ─── Device Key Storage Key ─────────────────────────────────────────────────
+const String _prefDeviceKey = 'salaam_device_key';
+
 // ─── Firebase Helper ────────────────────────────────────────────────────────
 class FirebaseHelper {
   static Future<Map<String, dynamic>?> get(String path) async {
@@ -350,7 +355,7 @@ class SalaamApp extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// AUTH GATE - Device Key Authentication
+// AUTH GATE - Device Key Authentication (Persistent Key - 1 per device)
 // ═══════════════════════════════════════════════════════════════════════════
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -371,14 +376,25 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<void> _initKey() async {
-    // Generate or retrieve device key
-    // In a real app, use shared_preferences or device_info to persist
-    // For now, generate and register with Firebase
-    _deviceKey = _generateDeviceKey();
+    setState(() => _loading = true);
 
-    // Try to register this key in Firebase
+    // Load saved key from SharedPreferences (persists across app restarts)
+    final prefs = await SharedPreferences.getInstance();
+    String? savedKey = prefs.getString(_prefDeviceKey);
+
+    if (savedKey != null && savedKey.isNotEmpty) {
+      // Use the existing saved key (1 key per device, no refresh)
+      _deviceKey = savedKey;
+    } else {
+      // First time: generate a new key and save it permanently
+      _deviceKey = _generateDeviceKey();
+      await prefs.setString(_prefDeviceKey, _deviceKey);
+    }
+
+    // Check this key's status in Firebase
     final existing = await FirebaseHelper.get('users/$_deviceKey');
     if (existing == null) {
+      // Register this key in Firebase (first time)
       await FirebaseHelper.put('users/$_deviceKey', {
         'key': _deviceKey,
         'name': 'Salaam',
@@ -388,11 +404,17 @@ class _AuthGateState extends State<AuthGate> {
         'registeredAt': DateTime.now().toIso8601String(),
         'lastSeen': DateTime.now().toIso8601String(),
       });
+      setState(() => _loading = false);
     } else {
+      // Update last seen
+      FirebaseHelper.put(
+          'users/$_deviceKey/lastSeen', DateTime.now().toIso8601String());
+
       final banned = existing['banned'] == true;
       final active = existing['active'] == true;
       if (banned) {
-        _banMessage = (existing['banMessage'] ?? 'You have been banned.').toString();
+        _banMessage =
+            (existing['banMessage'] ?? 'You have been banned.').toString();
         setState(() {
           _loading = false;
           _isActive = false;
@@ -407,8 +429,8 @@ class _AuthGateState extends State<AuthGate> {
         _checkForUpdate();
         return;
       }
+      setState(() => _loading = false);
     }
-    setState(() => _loading = false);
   }
 
   Future<void> _checkForUpdate() async {
@@ -497,7 +519,30 @@ class _AuthGateState extends State<AuthGate> {
       return Scaffold(
           backgroundColor: kT.bg,
           body: Center(
-              child: CircularProgressIndicator(color: kT.accent)));
+              child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                      color: kT.accent.withOpacity(0.1),
+                      shape: BoxShape.circle),
+                  child: Icon(Icons.keyboard_rounded,
+                      color: kT.accent, size: 48)),
+              const SizedBox(height: 20),
+              Text('Salaam S2',
+                  style: TextStyle(
+                      color: kT.textDark,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Text('Loading...',
+                  style: TextStyle(
+                      color: kT.textDark.withOpacity(0.5), fontSize: 14)),
+              const SizedBox(height: 20),
+              CircularProgressIndicator(color: kT.accent),
+            ],
+          )));
     }
 
     if (_banMessage.isNotEmpty) {
@@ -509,7 +554,13 @@ class _AuthGateState extends State<AuthGate> {
                   child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.block, color: Colors.red, size: 64),
+                        Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                                color: Colors.red.withOpacity(0.1),
+                                shape: BoxShape.circle),
+                            child: const Icon(Icons.block,
+                                color: Colors.red, size: 56)),
                         const SizedBox(height: 16),
                         Text('Account Banned',
                             style: TextStyle(
@@ -521,6 +572,18 @@ class _AuthGateState extends State<AuthGate> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 color: kT.textDark.withOpacity(0.7), fontSize: 16)),
+                        const SizedBox(height: 8),
+                        Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 8),
+                            decoration: BoxDecoration(
+                                color: kT.dark.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(8)),
+                            child: SelectableText(_deviceKey,
+                                style: TextStyle(
+                                    color: kT.textDark.withOpacity(0.5),
+                                    fontSize: 12,
+                                    fontFamily: 'monospace'))),
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
                             onPressed: () {
@@ -671,20 +734,22 @@ class _MainScreenState extends State<MainScreen> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
               color: _currentTab == idx
-                  ? kT.accent.withOpacity(0.15)
+                  ? kT.accent.withOpacity(0.12)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(icon,
-                  color: _currentTab == idx ? kT.accent : kT.textLight.withOpacity(0.5),
-                  size: 24),
-              const SizedBox(height: 2),
+                  color: _currentTab == idx
+                      ? kT.accent
+                      : kT.textLight.withOpacity(0.4),
+                  size: 22),
+              const SizedBox(height: 3),
               Text(label,
                   style: TextStyle(
                       color: _currentTab == idx
                           ? kT.accent
-                          : kT.textLight.withOpacity(0.5),
+                          : kT.textLight.withOpacity(0.4),
                       fontSize: 11,
                       fontWeight: _currentTab == idx
                           ? FontWeight.bold
@@ -696,7 +761,7 @@ class _MainScreenState extends State<MainScreen> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// HOME SCREEN
+// HOME SCREEN (Tab 1) - Profile & Editor Launch
 // ═══════════════════════════════════════════════════════════════════════════
 class HomeScreen extends StatefulWidget {
   final String deviceKey;
@@ -746,7 +811,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final c = TextEditingController(text: _name);
     showDialog(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogCtx) => AlertDialog(
               backgroundColor: kT.dark,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
@@ -768,7 +833,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   )),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(dialogCtx),
                     child: Text('Cancel',
                         style: TextStyle(
                             color: kT.textLight.withOpacity(0.5)))),
@@ -780,7 +845,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         FirebaseHelper.put(
                             'users/${widget.deviceKey}/name', n);
                       }
-                      Navigator.pop(context);
+                      Navigator.pop(dialogCtx);
                     },
                     child: Text('Save',
                         style: TextStyle(
@@ -829,275 +894,228 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                           blurRadius: 10)
                                     ]),
                                 child: Icon(Icons.menu_rounded,
-                                    color: kT.accent, size: 22)),
+                                    color: kT.textLight, size: 22)),
                           ),
                           const SizedBox(width: 12),
-                          Text('Salaam S2',
-                              style: TextStyle(
-                                  color: kT.textDark,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold)),
+                          Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Salaam S2',
+                                    style: TextStyle(
+                                        color: kT.textDark,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold)),
+                                Text('Stylish Text Editor',
+                                    style: TextStyle(
+                                        color: kT.textDark.withOpacity(0.5),
+                                        fontSize: 11)),
+                              ]),
                           const Spacer(),
                           GestureDetector(
                             onTap: _changeName,
                             child: Container(
-                                padding: const EdgeInsets.all(9),
+                                width: 40,
+                                height: 40,
                                 decoration: BoxDecoration(
-                                    color: kT.dark.withOpacity(0.08),
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: Icon(Icons.person_outline,
-                                    color: kT.textDark, size: 22)),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: () => _showThemeSheet(context),
-                            child: Container(
-                                padding: const EdgeInsets.all(9),
-                                decoration: BoxDecoration(
-                                    color: kT.dark.withOpacity(0.08),
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: Icon(Icons.palette_outlined,
-                                    color: kT.textDark, size: 22)),
+                                    shape: BoxShape.circle,
+                                    color: kT.accent.withOpacity(0.15),
+                                    border:
+                                        Border.all(color: kT.accent, width: 2)),
+                                child: ClipOval(
+                                    child: Image.memory(profileBytes,
+                                        fit: BoxFit.cover))),
                           ),
                         ])),
-                    // Center content
+                    const SizedBox(height: 8),
+                    // Main content
                     Expanded(
-                        child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                          Text('Hello, $_name',
-                              style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                  color: kT.textDark,
-                                  letterSpacing: 0.5)),
-                          const SizedBox(height: 6),
-                          Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 30),
-                              child: Text(_greeting,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: kT.textDark.withOpacity(0.55),
-                                      height: 1.5))),
-                          const SizedBox(height: 38),
-                          GestureDetector(
-                            onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                    builder: (_) => EditorScreen(
-                                        deviceKey: widget.deviceKey))),
-                            child: ScaleTransition(
-                                scale: _scl,
-                                child: Stack(
-                                    alignment: Alignment.center,
+                        child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                            child: Column(children: [
+                              // Greeting
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(22),
+                                decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                        colors: [kT.dark, kT.dark.withOpacity(0.85)],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight),
+                                    borderRadius: BorderRadius.circular(18),
+                                    boxShadow: [
+                                      BoxShadow(
+                                          color: kT.dark.withOpacity(0.3),
+                                          blurRadius: 15,
+                                          offset: const Offset(0, 6))
+                                    ]),
+                                child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                          width: 240,
-                                          height: 240,
-                                          decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                  color: kT.textDark
-                                                      .withOpacity(0.10),
-                                                  width: 1.5),
-                                              gradient: RadialGradient(
-                                                  colors: [
-                                                    kT.primary
-                                                        .withOpacity(0.45),
-                                                    kT.bg
-                                                  ]))),
-                                      Container(
-                                          width: 180,
-                                          height: 180,
-                                          decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                  color: kT.textDark
-                                                      .withOpacity(0.18),
-                                                  width: 1.5),
-                                              gradient: RadialGradient(
-                                                  colors: [
-                                                    kT.primary
-                                                        .withOpacity(0.75),
-                                                    kT.bg
-                                                  ]))),
-                                      Container(
-                                          width: 130,
-                                          height: 130,
-                                          decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
+                                      Text(_greeting,
+                                          style: TextStyle(
+                                              color: kT.textLight,
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.bold,
+                                              height: 1.3)),
+                                      const SizedBox(height: 6),
+                                      Text(_name,
+                                          style: TextStyle(
+                                              color: kT.accent,
+                                              fontSize: 26,
+                                              fontWeight: FontWeight.w900)),
+                                    ]),
+                              ),
+                              const SizedBox(height: 20),
+                              // Open Editor
+                              ScaleTransition(
+                                scale: _scl,
+                                child: GestureDetector(
+                                  onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                          builder: (_) => EditorScreen(
+                                              deviceKey: widget.deviceKey))),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(vertical: 22),
+                                    decoration: BoxDecoration(
+                                        color: kT.accent,
+                                        borderRadius: BorderRadius.circular(16),
+                                        boxShadow: [
+                                          BoxShadow(
+                                              color: kT.accent.withOpacity(0.4),
+                                              blurRadius: 12,
+                                              offset: const Offset(0, 5))
+                                        ]),
+                                    child: Column(children: [
+                                      Icon(Icons.edit_note_rounded,
+                                          color: kT.dark, size: 32),
+                                      const SizedBox(height: 6),
+                                      Text('Open Editor',
+                                          style: TextStyle(
                                               color: kT.dark,
-                                              boxShadow: [
-                                                BoxShadow(
-                                                    color: kT.dark
-                                                        .withOpacity(0.4),
-                                                    blurRadius: 25,
-                                                    spreadRadius: 3)
-                                              ]),
-                                          child: Icon(Icons.edit_note_rounded,
-                                              color: kT.accent, size: 52)),
-                                    ])),
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 8),
-                              decoration: BoxDecoration(
-                                  color: kT.textDark.withOpacity(0.07),
-                                  borderRadius: BorderRadius.circular(20)),
-                              child: Text('Tap to Open Editor',
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: kT.textDark,
-                                      fontWeight: FontWeight.w500))),
-                        ])),
-                    Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text('Made By Salaam',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: kT.textDark.withOpacity(0.5),
-                                fontWeight: FontWeight.bold))),
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.bold)),
+                                      Text('Create stylish text & bios',
+                                          style: TextStyle(
+                                              color: kT.dark.withOpacity(0.6),
+                                              fontSize: 12)),
+                                    ]),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              // Key Info Card
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                    color: kT.cardBg,
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: const [
+                                      BoxShadow(color: Colors.black12, blurRadius: 4)
+                                    ]),
+                                child: Row(children: [
+                                  Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                          color: kT.accent.withOpacity(0.12),
+                                          borderRadius: BorderRadius.circular(8)),
+                                      child: Icon(Icons.key_rounded,
+                                          color: kT.accent, size: 18)),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                        Text('Your Key',
+                                            style: TextStyle(
+                                                color: kT.textDark.withOpacity(0.5),
+                                                fontSize: 10)),
+                                        Text(widget.deviceKey,
+                                            style: TextStyle(
+                                                color: kT.textDark,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold)),
+                                      ])),
+                                  GestureDetector(
+                                    onTap: () {
+                                      Clipboard.setData(
+                                          ClipboardData(text: widget.deviceKey));
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                              content:
+                                                  const Text('Key Copied!'),
+                                              backgroundColor: kT.dark,
+                                              behavior:
+                                                  SnackBarBehavior.floating));
+                                    },
+                                    child: Container(
+                                        padding: const EdgeInsets.all(6),
+                                        decoration: BoxDecoration(
+                                            color: kT.accent.withOpacity(0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(6)),
+                                        child: Icon(Icons.copy_rounded,
+                                            color: kT.accent, size: 16)),
+                                  ),
+                                ]),
+                              ),
+                            ]))),
                   ]))),
         ),
       );
-
-  void _showThemeSheet(BuildContext context) => showModalBottomSheet(
-      context: context,
-      backgroundColor: kT.dark,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => SafeArea(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2))),
-            Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Text('Select Theme',
-                    style: TextStyle(
-                        color: kT.textLight,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16))),
-            SizedBox(
-                height: 350,
-                child: ListView.builder(
-                    itemCount: kThemes.length,
-                    itemBuilder: (_, i) => ListTile(
-                          leading: Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: kThemes[i].accent,
-                                  border: Border.all(
-                                      color: Colors.white24, width: 1.5))),
-                          title: Text(kThemes[i].name,
-                              style: TextStyle(
-                                  color: themeNotifier.value == i
-                                      ? kT.accent
-                                      : kT.textLight,
-                                  fontWeight: themeNotifier.value == i
-                                      ? FontWeight.bold
-                                      : FontWeight.normal)),
-                          trailing: themeNotifier.value == i
-                              ? Icon(Icons.check_rounded,
-                                  color: kT.accent, size: 18)
-                              : null,
-                          onTap: () {
-                            themeNotifier.value = i;
-                            Navigator.pop(context);
-                          },
-                        ))),
-            const SizedBox(height: 8),
-          ])));
 
   Widget _drawer() => Drawer(
         backgroundColor: kT.dark,
         child: SafeArea(
             child: Column(children: [
+          // Header
           Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
-              child: Row(children: [
-                Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                        shape: BoxShape.circle, color: kT.accent),
-                    child: Icon(Icons.person, color: kT.dark, size: 32)),
-                const SizedBox(width: 14),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text(_name,
-                          style: TextStyle(
-                              color: kT.textLight,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold)),
-                      Text('Salaam S2',
-                          style:
-                              TextStyle(color: kT.accent, fontSize: 12)),
-                    ])),
-              ])),
-          Divider(color: kT.textLight.withOpacity(0.12), height: 1),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+            decoration: BoxDecoration(
+                gradient: LinearGradient(
+                    colors: [kT.dark, kT.accent.withOpacity(0.15)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: kT.accent.withOpacity(0.2),
+                      border: Border.all(color: kT.accent, width: 2)),
+                  child: ClipOval(
+                      child: Image.memory(profileBytes, fit: BoxFit.cover))),
+              const SizedBox(height: 12),
+              Text(_name,
+                  style: TextStyle(
+                      color: kT.textLight,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 2),
+              Text(widget.deviceKey,
+                  style: TextStyle(
+                      color: kT.textLight.withOpacity(0.4),
+                      fontSize: 11,
+                      letterSpacing: 0.5)),
+            ]),
+          ),
           const SizedBox(height: 8),
-          _dLink(Icons.play_circle_fill_rounded, 'YouTube', Colors.red,
-              'https://youtube.com/@salaambreathbeats'),
-          _dLink(Icons.push_pin_rounded, 'Pinterest',
-              Colors.pink.shade300, 'https://pin.it/5WMJmYoLn'),
-          _dLink(Icons.camera_alt_rounded, 'Instagram', Colors.purple,
-              'https://www.instagram.com/salaam_s143'),
+          _dLink(Icons.edit_note_rounded, 'Editor', kT.accent, ''),
           _dLink(Icons.send_rounded, 'Telegram', Colors.blue,
               'https://t.me/salaamg143'),
-          Divider(color: kT.textLight.withOpacity(0.12), height: 20),
-          ListTile(
-            leading: Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                    color: kT.accent.withOpacity(0.18),
-                    borderRadius: BorderRadius.circular(9)),
-                child:
-                    Icon(Icons.edit_rounded, color: kT.accent, size: 18)),
-            title: Text('Change Name',
-                style: TextStyle(color: kT.textLight, fontSize: 14)),
-            onTap: () {
-              Navigator.pop(context);
-              _changeName();
-            },
-          ),
-          ListTile(
-            leading: Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.18),
-                    borderRadius: BorderRadius.circular(9)),
-                child: Icon(Icons.palette_rounded,
-                    color: Colors.orange, size: 18)),
-            title: Text('Change Theme',
-                style: TextStyle(color: kT.textLight, fontSize: 14)),
-            onTap: () {
-              Navigator.pop(context);
-              _showThemeSheet(context);
-            },
-          ),
+          _dLink(Icons.play_circle_filled, 'YouTube', Colors.red,
+              'https://www.youtube.com/@salaamG143'),
+          _dLink(Icons.code_rounded, 'GitHub', Colors.green,
+              'https://github.com/salaamg143'),
           const Spacer(),
           Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('Key: ${widget.deviceKey}',
-                  style: TextStyle(
-                      color: kT.textLight.withOpacity(0.3),
-                      fontSize: 10))),
-          Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text('v3.0 • Made by Salaam',
+              child: Text('Salaam S2 v3.0',
                   style: TextStyle(
                       color: kT.textLight.withOpacity(0.3),
                       fontSize: 11))),
@@ -1114,11 +1132,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             child: Icon(icon, color: color, size: 18)),
         title:
             Text(title, style: TextStyle(color: kT.textLight, fontSize: 14)),
-        trailing: Icon(Icons.open_in_new,
-            color: kT.textLight.withOpacity(0.3), size: 14),
+        trailing: url.isNotEmpty
+            ? Icon(Icons.open_in_new,
+                color: kT.textLight.withOpacity(0.3), size: 14)
+            : null,
         onTap: () {
           Navigator.pop(context);
-          _openUrl(url);
+          if (url.isNotEmpty) {
+            _openUrl(url);
+          } else {
+            Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) =>
+                        EditorScreen(deviceKey: widget.deviceKey)));
+          }
         },
       );
 }
@@ -1188,13 +1216,11 @@ class _UpdatesScreenState extends State<UpdatesScreen> {
       _filteredPosts = _posts.where((post) {
         final text = (post['text'] ?? '').toString().toLowerCase();
         final keywords = (post['keywords'] ?? '').toString().toLowerCase();
-        // Parse keywords: split by # and check each word
         final keywordList = keywords
             .split('#')
             .map((k) => k.trim())
             .where((k) => k.isNotEmpty)
             .toList();
-        // Check if query matches text or any keyword word
         if (text.contains(query)) return true;
         for (final kw in keywordList) {
           final words = kw.split(' ').where((w) => w.isNotEmpty);
@@ -1433,7 +1459,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   String _tab = 'ALPHA';
   String _alpha = 'A';
   bool _showFind = false;
-  bool _sysKb = false; // Start with custom keyboard, NOT system keyboard
+  bool _sysKb = false;
   int _alignIdx = 0;
   List<String> _hist = [''];
   int _histIdx = 0;
@@ -1557,7 +1583,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void _copy() {
     Clipboard.setData(ClipboardData(text: _ctrl.text));
     _toast('Copied!');
-    // Log copy analytics
     FirebaseHelper.post('analytics/copies', {
       'userKey': widget.deviceKey,
       'text': _ctrl.text.length > 50
@@ -1663,7 +1688,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                                       : kT.textLight,
                                   fontWeight: themeNotifier.value == i
                                       ? FontWeight.bold
-                                      : FontWeight.normal)),
+                                      : null,
+                                  fontSize: 15)),
                           trailing: themeNotifier.value == i
                               ? Icon(Icons.check_rounded,
                                   color: kT.accent, size: 18)
@@ -1854,7 +1880,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final results = <Map<String, String>>[];
     final q = query.toLowerCase();
 
-    // Search in all categories
     for (final tab in [...kVisibleTabs, ...kAllCatsTabs]) {
       final key = tab['key']!;
       final label = tab['label']!;
@@ -1866,7 +1891,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       }
     }
 
-    // Search in alphabet data
     alphaData.forEach((letter, variants) {
       if (letter.toLowerCase().contains(q)) {
         for (final v in variants.take(5)) {
@@ -2246,7 +2270,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             final r = results[i];
             return GestureDetector(
               onTap: () {
-                // Navigate to category
                 setState(() {
                   _tab = r['catKey']!;
                   _savedSearchCtrl.clear();

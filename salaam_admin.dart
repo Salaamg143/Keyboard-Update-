@@ -2,6 +2,7 @@
 // Firebase Realtime DB: https://salaam-6576c-default-rtdb.firebaseio.com/
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -58,6 +59,15 @@ class FirebaseHelper {
   }
 }
 
+// ─── Key Generator ──────────────────────────────────────────────────────────
+String _generateKey() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  final rng = Random();
+  final suffix =
+      List.generate(10, (_) => chars[rng.nextInt(chars.length)]).join();
+  return 'SALAAM-$suffix';
+}
+
 // ─── Theme ──────────────────────────────────────────────────────────────────
 const _adminDark = Color(0xFF0F0F1A);
 const _adminBg = Color(0xFF151525);
@@ -99,7 +109,7 @@ class AdminApp extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ADMIN HOME - Main Navigation
+// ADMIN HOME - Responsive Navigation (Drawer on mobile, Sidebar on desktop)
 // ═══════════════════════════════════════════════════════════════════════════
 class AdminHome extends StatefulWidget {
   const AdminHome({super.key});
@@ -109,6 +119,7 @@ class AdminHome extends StatefulWidget {
 
 class _AdminHomeState extends State<AdminHome> {
   int _currentIdx = 0;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   final _pages = const [
     DashboardPage(),
@@ -127,66 +138,176 @@ class _AdminHomeState extends State<AdminHome> {
   ];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final isWide = width >= 768;
+
+    if (isWide) {
+      return Scaffold(
+        key: _scaffoldKey,
         body: Row(children: [
-          // Side Navigation
+          _sideNav(),
+          Expanded(child: _pages[_currentIdx]),
+        ]),
+      );
+    }
+
+    return Scaffold(
+      key: _scaffoldKey,
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.menu_rounded),
+          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+        ),
+        title: Row(children: [
           Container(
-            width: 220,
-            color: _adminDark,
-            child: SafeArea(
-              child: Column(children: [
-                // Logo
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                  child: Row(children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: _adminAccent.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.admin_panel_settings_rounded,
-                          color: _adminAccent, size: 24),
-                    ),
-                    const SizedBox(width: 10),
-                    const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Salaam S2',
-                              style: TextStyle(
-                                  color: _adminAccent,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold)),
-                          Text('Admin Panel',
-                              style: TextStyle(
-                                  color: _adminTextDim, fontSize: 11)),
-                        ]),
-                  ]),
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: _adminAccent.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.admin_panel_settings_rounded,
+                color: _adminAccent, size: 18),
+          ),
+          const SizedBox(width: 8),
+          const Text('Salaam S2 Admin',
+              style: TextStyle(
+                  color: _adminAccent,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold)),
+        ]),
+        backgroundColor: _adminDark,
+      ),
+      drawer: Drawer(
+        backgroundColor: _adminDark,
+        child: SafeArea(
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              child: Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _adminAccent.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.admin_panel_settings_rounded,
+                      color: _adminAccent, size: 24),
                 ),
-                const SizedBox(height: 24),
-                // Nav items
-                ...List.generate(
-                    _navItems.length,
-                    (i) => _navTile(
-                        _navItems[i]['icon'] as IconData,
-                        _navItems[i]['label'] as String,
-                        i)),
-                const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text('v3.0 Admin',
-                      style: TextStyle(
-                          color: _adminTextDim.withOpacity(0.5),
-                          fontSize: 11)),
-                ),
+                const SizedBox(width: 10),
+                const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Salaam S2',
+                          style: TextStyle(
+                              color: _adminAccent,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                      Text('Admin Panel',
+                          style:
+                              TextStyle(color: _adminTextDim, fontSize: 11)),
+                    ]),
               ]),
             ),
-          ),
-          // Main content
-          Expanded(
-            child: _pages[_currentIdx],
-          ),
+            const SizedBox(height: 24),
+            ...List.generate(
+                _navItems.length,
+                (i) => _drawerTile(
+                    _navItems[i]['icon'] as IconData,
+                    _navItems[i]['label'] as String,
+                    i)),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('v3.0 Admin',
+                  style: TextStyle(
+                      color: _adminTextDim.withOpacity(0.5), fontSize: 11)),
+            ),
+          ]),
+        ),
+      ),
+      body: _pages[_currentIdx],
+    );
+  }
+
+  Widget _drawerTile(IconData icon, String label, int idx) {
+    final active = _currentIdx == idx;
+    return GestureDetector(
+      onTap: () {
+        setState(() => _currentIdx = idx);
+        Navigator.pop(context);
+      },
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: active ? _adminAccent.withOpacity(0.12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: active
+              ? Border.all(color: _adminAccent.withOpacity(0.3))
+              : null,
+        ),
+        child: Row(children: [
+          Icon(icon, color: active ? _adminAccent : _adminTextDim, size: 20),
+          const SizedBox(width: 12),
+          Text(label,
+              style: TextStyle(
+                  color: active ? _adminAccent : _adminTextDim,
+                  fontSize: 14,
+                  fontWeight: active ? FontWeight.bold : FontWeight.normal)),
         ]),
+      ),
+    );
+  }
+
+  Widget _sideNav() => Container(
+        width: 220,
+        color: _adminDark,
+        child: SafeArea(
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              child: Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _adminAccent.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.admin_panel_settings_rounded,
+                      color: _adminAccent, size: 24),
+                ),
+                const SizedBox(width: 10),
+                const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Salaam S2',
+                          style: TextStyle(
+                              color: _adminAccent,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                      Text('Admin Panel',
+                          style:
+                              TextStyle(color: _adminTextDim, fontSize: 11)),
+                    ]),
+              ]),
+            ),
+            const SizedBox(height: 24),
+            ...List.generate(
+                _navItems.length,
+                (i) => _navTile(
+                    _navItems[i]['icon'] as IconData,
+                    _navItems[i]['label'] as String,
+                    i)),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('v3.0 Admin',
+                  style: TextStyle(
+                      color: _adminTextDim.withOpacity(0.5), fontSize: 11)),
+            ),
+          ]),
+        ),
       );
 
   Widget _navTile(IconData icon, String label, int idx) {
@@ -204,15 +325,13 @@ class _AdminHomeState extends State<AdminHome> {
               : null,
         ),
         child: Row(children: [
-          Icon(icon,
-              color: active ? _adminAccent : _adminTextDim, size: 20),
+          Icon(icon, color: active ? _adminAccent : _adminTextDim, size: 20),
           const SizedBox(width: 12),
           Text(label,
               style: TextStyle(
                   color: active ? _adminAccent : _adminTextDim,
                   fontSize: 14,
-                  fontWeight:
-                      active ? FontWeight.bold : FontWeight.normal)),
+                  fontWeight: active ? FontWeight.bold : FontWeight.normal)),
         ]),
       ),
     );
@@ -246,7 +365,6 @@ class _DashboardPageState extends State<DashboardPage> {
   Future<void> _loadDashboard() async {
     setState(() => _loading = true);
 
-    // Load users
     final users = await FirebaseHelper.get('users');
     if (users != null) {
       final today = DateTime.now().toIso8601String().split('T').first;
@@ -266,11 +384,9 @@ class _DashboardPageState extends State<DashboardPage> {
       _todayNewUsers = todayNew;
     }
 
-    // Load posts count
     final posts = await FirebaseHelper.get('posts');
     _totalPosts = posts?.length ?? 0;
 
-    // Load recent copies
     final copies = await FirebaseHelper.get('analytics/copies');
     if (copies != null) {
       final list = <Map<String, dynamic>>[];
@@ -294,6 +410,7 @@ class _DashboardPageState extends State<DashboardPage> {
         appBar: AppBar(
           title: const Text('Dashboard',
               style: TextStyle(fontWeight: FontWeight.bold)),
+          automaticallyImplyLeading: false,
           actions: [
             IconButton(
                 onPressed: _loadDashboard,
@@ -310,7 +427,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Stats cards
                         Wrap(
                           spacing: 16,
                           runSpacing: 16,
@@ -328,7 +444,6 @@ class _DashboardPageState extends State<DashboardPage> {
                           ],
                         ),
                         const SizedBox(height: 28),
-                        // Recent copies
                         const Text('Recent Text Copies',
                             style: TextStyle(
                                 color: _adminText,
@@ -482,7 +597,7 @@ class _PostsPageState extends State<PostsPage> {
 
     showDialog(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogCtx) => AlertDialog(
               backgroundColor: _adminCard,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
@@ -512,43 +627,58 @@ class _PostsPageState extends State<PostsPage> {
               ),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(dialogCtx),
                     child: const Text('Cancel',
                         style: TextStyle(color: _adminTextDim))),
                 ElevatedButton(
                     onPressed: () async {
                       final text = textCtrl.text.trim();
                       if (text.isEmpty) return;
-                      await FirebaseHelper.post('posts', {
+                      final ok = await FirebaseHelper.post('posts', {
                         'text': text,
                         'keywords': keywordsCtrl.text.trim(),
                         'category': categoryCtrl.text.trim(),
                         'createdAt': DateTime.now().toIso8601String(),
-                        'uploadBy': 'Salaam',
                       });
-                      if (context.mounted) Navigator.pop(context);
-                      _loadPosts();
-                      _sendNotificationToAll('New post: ${text.length > 30 ? '${text.substring(0, 30)}...' : text}');
+                      if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                      if (ok != null) {
+                        _loadPosts();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Post created!'),
+                                  backgroundColor: _adminGreen,
+                                  behavior: SnackBarBehavior.floating));
+                        }
+                      } else {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Failed to create post!'),
+                                  backgroundColor: _adminRed,
+                                  behavior: SnackBarBehavior.floating));
+                        }
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                         backgroundColor: _adminAccent),
-                    child: const Text('Publish',
+                    child: const Text('Create',
                         style: TextStyle(color: Colors.white))),
               ],
             ));
   }
 
-  Future<void> _sendNotificationToAll(String message) async {
-    await FirebaseHelper.post('notifications', {
-      'message': message,
-      'timestamp': DateTime.now().toIso8601String(),
-      'read': false,
-    });
-  }
-
   Future<void> _deletePost(String id) async {
-    await FirebaseHelper.delete('posts/$id');
-    _loadPosts();
+    final ok = await FirebaseHelper.delete('posts/$id');
+    if (ok) {
+      _loadPosts();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Post deleted!'),
+            backgroundColor: _adminGreen,
+            behavior: SnackBarBehavior.floating));
+      }
+    }
   }
 
   InputDecoration _inputDecor(String hint) => InputDecoration(
@@ -556,14 +686,9 @@ class _PostsPageState extends State<PostsPage> {
         hintStyle: const TextStyle(color: _adminTextDim, fontSize: 13),
         filled: true,
         fillColor: _adminBg,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: BorderSide.none),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: _adminAccent.withOpacity(0.2))),
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: _adminAccent)),
@@ -573,8 +698,9 @@ class _PostsPageState extends State<PostsPage> {
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: _adminBg,
         appBar: AppBar(
-          title: const Text('Text Posts',
+          title: const Text('Posts',
               style: TextStyle(fontWeight: FontWeight.bold)),
+          automaticallyImplyLeading: false,
           actions: [
             IconButton(
                 onPressed: _loadPosts,
@@ -583,7 +709,7 @@ class _PostsPageState extends State<PostsPage> {
             ElevatedButton.icon(
                 onPressed: _showCreatePost,
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('New Post'),
+                label: const Text('Create Post'),
                 style: ElevatedButton.styleFrom(
                     backgroundColor: _adminAccent,
                     foregroundColor: Colors.white)),
@@ -595,89 +721,95 @@ class _PostsPageState extends State<PostsPage> {
                 child: CircularProgressIndicator(color: _adminAccent))
             : _posts.isEmpty
                 ? const Center(
-                    child: Text('No posts yet. Create your first post!',
+                    child: Text('No posts yet',
                         style: TextStyle(color: _adminTextDim, fontSize: 16)))
-                : ListView.builder(
-                    padding: const EdgeInsets.all(20),
-                    itemCount: _posts.length,
-                    itemBuilder: (_, i) {
-                      final post = _posts[i];
-                      final date = post['createdAt']?.toString() ?? '';
-                      final dateStr = date.isNotEmpty
-                          ? DateTime.tryParse(date)
-                                  ?.toLocal()
-                                  .toString()
-                                  .split('.')
-                                  .first ??
-                              date
-                          : 'Unknown';
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                            color: _adminCard,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color: _adminAccent.withOpacity(0.1))),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(children: [
-                                Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                        color:
-                                            _adminAccent.withOpacity(0.12),
-                                        borderRadius:
-                                            BorderRadius.circular(6)),
-                                    child: Text(
-                                        post['category']?.toString() ??
-                                            '#Random',
+                : RefreshIndicator(
+                    onRefresh: _loadPosts,
+                    child: ListView.builder(
+                        padding: const EdgeInsets.all(20),
+                        itemCount: _posts.length,
+                        itemBuilder: (_, i) {
+                          final post = _posts[i];
+                          final text = post['text']?.toString() ?? '';
+                          final date = post['createdAt']?.toString() ?? '';
+                          final dateStr = date.isNotEmpty
+                              ? DateTime.tryParse(date)
+                                      ?.toLocal()
+                                      .toString()
+                                      .split('.')
+                                      .first ??
+                                  date
+                              : 'Unknown';
+                          final category =
+                              post['category']?.toString() ?? '#Random';
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                                color: _adminCard,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: _adminAccent.withOpacity(0.1))),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: [
+                                    Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                            color: _adminAccent
+                                                .withOpacity(0.12),
+                                            borderRadius:
+                                                BorderRadius.circular(6)),
+                                        child: Text(category,
+                                            style: const TextStyle(
+                                                color: _adminAccent,
+                                                fontSize: 11,
+                                                fontWeight:
+                                                    FontWeight.bold))),
+                                    const Spacer(),
+                                    Text(dateStr,
                                         style: const TextStyle(
-                                            color: _adminAccent,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold))),
-                                const Spacer(),
-                                Text(dateStr,
-                                    style: const TextStyle(
-                                        color: _adminTextDim,
-                                        fontSize: 11)),
-                                const SizedBox(width: 8),
-                                IconButton(
-                                    onPressed: () =>
-                                        _deletePost(post['id']),
-                                    icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        color: _adminRed,
-                                        size: 18),
-                                    visualDensity: VisualDensity.compact),
-                              ]),
-                              const SizedBox(height: 10),
-                              Text(post['text']?.toString() ?? '',
-                                  style: const TextStyle(
-                                      color: _adminText,
-                                      fontSize: 14,
-                                      height: 1.5)),
-                              if ((post['keywords'] ?? '')
-                                  .toString()
-                                  .isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                    'Keywords: ${post['keywords']}',
-                                    style: const TextStyle(
-                                        color: _adminTextDim,
-                                        fontSize: 11,
-                                        fontStyle: FontStyle.italic)),
-                              ],
-                            ]),
-                      );
-                    }),
+                                            color: _adminTextDim,
+                                            fontSize: 11)),
+                                    const SizedBox(width: 8),
+                                    IconButton(
+                                        onPressed: () =>
+                                            _deletePost(post['id']),
+                                        icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            color: _adminRed,
+                                            size: 18),
+                                        visualDensity: VisualDensity.compact),
+                                  ]),
+                                  const SizedBox(height: 10),
+                                  Text(text,
+                                      style: const TextStyle(
+                                          color: _adminText,
+                                          fontSize: 14,
+                                          height: 1.4)),
+                                  if (post['keywords'] != null &&
+                                      post['keywords']
+                                          .toString()
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text(post['keywords'].toString(),
+                                        style: const TextStyle(
+                                            color: _adminTextDim,
+                                            fontSize: 11)),
+                                  ],
+                                ]),
+                          );
+                        }),
+                  ),
       );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// USERS PAGE - Key Management
+// USERS PAGE - User & Key Management (with Generate Key)
 // ═══════════════════════════════════════════════════════════════════════════
 class UsersPage extends StatefulWidget {
   const UsersPage({super.key});
@@ -739,7 +871,13 @@ class _UsersPageState extends State<UsersPage> {
   }
 
   Future<void> _toggleActive(String key, bool current) async {
-    await FirebaseHelper.put('users/$key/active', !current);
+    final ok = await FirebaseHelper.put('users/$key/active', !current);
+    if (ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(current ? 'User deactivated' : 'User activated!'),
+          backgroundColor: current ? _adminOrange : _adminGreen,
+          behavior: SnackBarBehavior.floating));
+    }
     _loadUsers();
   }
 
@@ -747,7 +885,7 @@ class _UsersPageState extends State<UsersPage> {
     final msgCtrl = TextEditingController();
     showDialog(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogCtx) => AlertDialog(
               backgroundColor: _adminCard,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
@@ -779,7 +917,7 @@ class _UsersPageState extends State<UsersPage> {
               ),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(dialogCtx),
                     child: const Text('Cancel',
                         style: TextStyle(color: _adminTextDim))),
                 ElevatedButton(
@@ -790,8 +928,15 @@ class _UsersPageState extends State<UsersPage> {
                           msgCtrl.text.trim().isEmpty
                               ? 'You have been banned by admin.'
                               : msgCtrl.text.trim());
-                      if (context.mounted) Navigator.pop(context);
+                      if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                       _loadUsers();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('User banned!'),
+                                backgroundColor: _adminRed,
+                                behavior: SnackBarBehavior.floating));
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                         backgroundColor: _adminRed),
@@ -805,59 +950,122 @@ class _UsersPageState extends State<UsersPage> {
     await FirebaseHelper.put('users/$key/banned', false);
     await FirebaseHelper.put('users/$key/banMessage', '');
     _loadUsers();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('User unbanned!'),
+          backgroundColor: _adminGreen,
+          behavior: SnackBarBehavior.floating));
+    }
   }
 
   void _showAddKey() {
     final keyCtrl = TextEditingController();
     showDialog(
         context: context,
-        builder: (_) => AlertDialog(
-              backgroundColor: _adminCard,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-              title: const Text('Add & Activate Key',
-                  style: TextStyle(
-                      color: _adminAccent, fontWeight: FontWeight.bold)),
-              content: TextField(
-                  controller: keyCtrl,
-                  style: const TextStyle(color: _adminText),
-                  decoration: InputDecoration(
-                    hintText: 'Enter key (e.g., SALAAM-ABC123)',
-                    hintStyle:
-                        const TextStyle(color: _adminTextDim, fontSize: 13),
-                    filled: true,
-                    fillColor: _adminBg,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none),
-                  )),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel',
-                        style: TextStyle(color: _adminTextDim))),
-                ElevatedButton(
-                    onPressed: () async {
-                      final key = keyCtrl.text.trim();
-                      if (key.isEmpty) return;
-                      await FirebaseHelper.put('users/$key', {
-                        'key': key,
-                        'name': 'Manual',
-                        'active': true,
-                        'banned': false,
-                        'banMessage': '',
-                        'registeredAt':
-                            DateTime.now().toIso8601String(),
-                        'lastSeen': DateTime.now().toIso8601String(),
-                      });
-                      if (context.mounted) Navigator.pop(context);
-                      _loadUsers();
-                    },
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: _adminAccent),
-                    child: const Text('Add & Activate',
-                        style: TextStyle(color: Colors.white))),
-              ],
+        builder: (dialogCtx) => StatefulBuilder(
+              builder: (stCtx, setDialogState) => AlertDialog(
+                backgroundColor: _adminCard,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                title: const Text('Add & Activate Key',
+                    style: TextStyle(
+                        color: _adminAccent, fontWeight: FontWeight.bold)),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                        controller: keyCtrl,
+                        style: const TextStyle(color: _adminText),
+                        decoration: InputDecoration(
+                          hintText: 'Enter key (e.g., SALAAM-ABC123)',
+                          hintStyle: const TextStyle(
+                              color: _adminTextDim, fontSize: 13),
+                          filled: true,
+                          fillColor: _adminBg,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide.none),
+                          focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide:
+                                  const BorderSide(color: _adminAccent)),
+                        )),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          setDialogState(() {
+                            keyCtrl.text = _generateKey();
+                          });
+                        },
+                        icon: const Icon(Icons.auto_awesome_rounded,
+                            size: 16, color: _adminAccent),
+                        label: const Text('Generate Random Key',
+                            style: TextStyle(
+                                color: _adminAccent, fontSize: 13)),
+                        style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: _adminAccent),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10))),
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialogCtx),
+                      child: const Text('Cancel',
+                          style: TextStyle(color: _adminTextDim))),
+                  ElevatedButton(
+                      onPressed: () async {
+                        final key = keyCtrl.text.trim();
+                        if (key.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Key cannot be empty!'),
+                                  backgroundColor: _adminRed,
+                                  behavior: SnackBarBehavior.floating));
+                          return;
+                        }
+                        final ok = await FirebaseHelper.put('users/$key', {
+                          'key': key,
+                          'name': 'Manual',
+                          'active': true,
+                          'banned': false,
+                          'banMessage': '',
+                          'registeredAt':
+                              DateTime.now().toIso8601String(),
+                          'lastSeen': DateTime.now().toIso8601String(),
+                        });
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        if (ok) {
+                          _loadUsers();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                    content: Text('Key "$key" added & activated!'),
+                                    backgroundColor: _adminGreen,
+                                    behavior: SnackBarBehavior.floating));
+                          }
+                        } else {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'Failed to save key! Check network.'),
+                                    backgroundColor: _adminRed,
+                                    behavior: SnackBarBehavior.floating));
+                          }
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: _adminAccent),
+                      child: const Text('Add & Activate',
+                          style: TextStyle(color: Colors.white))),
+                ],
+              ),
             ));
   }
 
@@ -867,6 +1075,7 @@ class _UsersPageState extends State<UsersPage> {
         appBar: AppBar(
           title: const Text('User Management',
               style: TextStyle(fontWeight: FontWeight.bold)),
+          automaticallyImplyLeading: false,
           actions: [
             IconButton(
                 onPressed: _loadUsers,
@@ -883,7 +1092,6 @@ class _UsersPageState extends State<UsersPage> {
           ],
         ),
         body: Column(children: [
-          // Search
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
             child: TextField(
@@ -904,7 +1112,6 @@ class _UsersPageState extends State<UsersPage> {
                       borderSide: BorderSide.none),
                 )),
           ),
-          // Users list
           Expanded(
               child: _loading
                   ? const Center(
@@ -922,25 +1129,27 @@ class _UsersPageState extends State<UsersPage> {
                           itemBuilder: (_, i) {
                             final user = _filteredUsers[i];
                             final key =
-                                user['key']?.toString() ?? user['id'];
+                                (user['key'] ?? user['id'] ?? '').toString();
                             final name =
-                                user['name']?.toString() ?? 'Unknown';
+                                (user['name'] ?? 'Unknown').toString();
                             final active = user['active'] == true;
                             final banned = user['banned'] == true;
-                            final regDate =
-                                user['registeredAt']?.toString() ?? '';
-                            final dateStr = regDate.isNotEmpty
-                                ? DateTime.tryParse(regDate)
-                                        ?.toLocal()
+                            final dateStr = (user['registeredAt'] ?? '')
                                         .toString()
-                                        .split('.')
-                                        .first ??
-                                    regDate
-                                : 'Unknown';
+                                        .isNotEmpty
+                                    ? DateTime.tryParse(
+                                                user['registeredAt']
+                                                    .toString())
+                                            ?.toLocal()
+                                            .toString()
+                                            .split('.')
+                                            .first ??
+                                        ''
+                                    : '';
 
                             return Container(
                               margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.all(14),
+                              padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                   color: _adminCard,
                                   borderRadius: BorderRadius.circular(10),
@@ -948,31 +1157,35 @@ class _UsersPageState extends State<UsersPage> {
                                       color: banned
                                           ? _adminRed.withOpacity(0.3)
                                           : active
-                                              ? _adminGreen
-                                                  .withOpacity(0.3)
-                                              : _adminTextDim
-                                                  .withOpacity(0.1))),
+                                              ? _adminGreen.withOpacity(0.2)
+                                              : Colors.transparent)),
                               child: Row(children: [
-                                // Status dot
                                 Container(
-                                    width: 10,
-                                    height: 10,
+                                    padding: const EdgeInsets.all(10),
                                     decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
+                                        color: (banned
+                                                ? _adminRed
+                                                : active
+                                                    ? _adminGreen
+                                                    : _adminTextDim)
+                                            .withOpacity(0.12),
+                                        borderRadius:
+                                            BorderRadius.circular(10)),
+                                    child: Icon(Icons.person_rounded,
                                         color: banned
                                             ? _adminRed
                                             : active
                                                 ? _adminGreen
-                                                : _adminTextDim)),
+                                                : _adminTextDim,
+                                        size: 20)),
                                 const SizedBox(width: 12),
-                                // Info
                                 Expanded(
                                     child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
                                       Row(children: [
-                                        Flexible(
+                                        Expanded(
                                             child: Text(key,
                                                 style: const TextStyle(
                                                     color: _adminText,
@@ -1024,7 +1237,6 @@ class _UsersPageState extends State<UsersPage> {
                                               color: _adminTextDim,
                                               fontSize: 11)),
                                     ])),
-                                // Actions
                                 IconButton(
                                     onPressed: () =>
                                         _toggleActive(key, active),
@@ -1087,8 +1299,8 @@ class AppUpdatePage extends StatefulWidget {
 class _AppUpdatePageState extends State<AppUpdatePage> {
   final _infoCtrl = TextEditingController();
   final _linkCtrl = TextEditingController();
-  bool _hasUpdate = false;
   bool _loading = true;
+  bool _hasUpdate = false;
 
   @override
   void initState() {
@@ -1119,33 +1331,46 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
   Future<void> _saveUpdate() async {
     if (_infoCtrl.text.trim().isEmpty || _linkCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Fill in both fields'),
+          content: Text('Please fill both fields!'),
+          backgroundColor: _adminRed,
           behavior: SnackBarBehavior.floating));
       return;
     }
-    await FirebaseHelper.put('appUpdate', {
+    final ok = await FirebaseHelper.put('appUpdate', {
       'info': _infoCtrl.text.trim(),
       'link': _linkCtrl.text.trim(),
-      'createdAt': DateTime.now().toIso8601String(),
+      'updatedAt': DateTime.now().toIso8601String(),
     });
-    setState(() => _hasUpdate = true);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Update published! Users will see the dialog.'),
-          backgroundColor: _adminGreen,
-          behavior: SnackBarBehavior.floating));
+    if (ok) {
+      setState(() => _hasUpdate = true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Update saved! Users will see it.'),
+            backgroundColor: _adminGreen,
+            behavior: SnackBarBehavior.floating));
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Failed to save update!'),
+            backgroundColor: _adminRed,
+            behavior: SnackBarBehavior.floating));
+      }
     }
   }
 
   Future<void> _deleteUpdate() async {
-    await FirebaseHelper.delete('appUpdate');
-    _infoCtrl.clear();
-    _linkCtrl.clear();
-    setState(() => _hasUpdate = false);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Update removed. Dialog will no longer show.'),
-          behavior: SnackBarBehavior.floating));
+    final ok = await FirebaseHelper.delete('appUpdate');
+    if (ok) {
+      _infoCtrl.clear();
+      _linkCtrl.clear();
+      setState(() => _hasUpdate = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Update removed!'),
+            backgroundColor: _adminGreen,
+            behavior: SnackBarBehavior.floating));
+      }
     }
   }
 
@@ -1155,6 +1380,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
         appBar: AppBar(
           title: const Text('App Update',
               style: TextStyle(fontWeight: FontWeight.bold)),
+          automaticallyImplyLeading: false,
         ),
         body: _loading
             ? const Center(
@@ -1164,158 +1390,144 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Status
                       Container(
-                        padding: const EdgeInsets.all(18),
+                        padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
                             color: _adminCard,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                                color: _hasUpdate
-                                    ? _adminGreen.withOpacity(0.3)
-                                    : _adminTextDim.withOpacity(0.1))),
-                        child: Row(children: [
-                          Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                  color: (_hasUpdate
-                                          ? _adminGreen
-                                          : _adminTextDim)
-                                      .withOpacity(0.12),
-                                  borderRadius: BorderRadius.circular(10)),
-                              child: Icon(
-                                  _hasUpdate
-                                      ? Icons.check_circle_rounded
-                                      : Icons.info_outline_rounded,
-                                  color: _hasUpdate
-                                      ? _adminGreen
-                                      : _adminTextDim,
-                                  size: 24)),
-                          const SizedBox(width: 14),
-                          Expanded(
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                Text(
-                                    _hasUpdate
-                                        ? 'Update Active'
-                                        : 'No Update Set',
-                                    style: TextStyle(
-                                        color: _hasUpdate
-                                            ? _adminGreen
-                                            : _adminTextDim,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold)),
-                                const SizedBox(height: 2),
-                                Text(
-                                    _hasUpdate
-                                        ? 'Users will see the update dialog when they open the app'
-                                        : 'Set an update to show a dialog in the user app',
-                                    style: const TextStyle(
-                                        color: _adminTextDim,
-                                        fontSize: 12)),
-                              ])),
-                        ]),
-                      ),
-                      const SizedBox(height: 24),
-                      // Form
-                      const Text('Update Information',
-                          style: TextStyle(
-                              color: _adminText,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 12),
-                      TextField(
-                          controller: _infoCtrl,
-                          maxLines: 4,
-                          style: const TextStyle(color: _adminText),
-                          decoration: InputDecoration(
-                            hintText:
-                                'What\'s new in this update...',
-                            hintStyle: const TextStyle(
-                                color: _adminTextDim, fontSize: 13),
-                            filled: true,
-                            fillColor: _adminCard,
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none),
-                            focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide:
-                                    const BorderSide(color: _adminAccent)),
-                          )),
-                      const SizedBox(height: 16),
-                      const Text('Download Link',
-                          style: TextStyle(
-                              color: _adminText,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 12),
-                      TextField(
-                          controller: _linkCtrl,
-                          style: const TextStyle(color: _adminText),
-                          decoration: InputDecoration(
-                            hintText:
-                                'https://play.google.com/store/apps/...',
-                            hintStyle: const TextStyle(
-                                color: _adminTextDim, fontSize: 13),
-                            filled: true,
-                            fillColor: _adminCard,
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none),
-                            focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide:
-                                    const BorderSide(color: _adminAccent)),
-                          )),
-                      const SizedBox(height: 24),
-                      // Buttons
-                      Row(children: [
-                        Expanded(
-                            child: ElevatedButton.icon(
-                                onPressed: _saveUpdate,
-                                icon: const Icon(Icons.publish_rounded,
-                                    size: 18),
-                                label: Text(
-                                    _hasUpdate
-                                        ? 'Update'
-                                        : 'Publish Update',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold)),
-                                style: ElevatedButton.styleFrom(
-                                    backgroundColor: _adminAccent,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 14),
-                                    shape: RoundedRectangleBorder(
+                                color: _adminAccent.withOpacity(0.2))),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                        color:
+                                            _adminAccent.withOpacity(0.12),
                                         borderRadius:
-                                            BorderRadius.circular(10))))),
-                        if (_hasUpdate) ...[
-                          const SizedBox(width: 12),
-                          Expanded(
-                              child: OutlinedButton.icon(
-                                  onPressed: _deleteUpdate,
-                                  icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 18,
-                                      color: _adminRed),
-                                  label: const Text('Remove Update',
-                                      style: TextStyle(
-                                          color: _adminRed,
-                                          fontWeight: FontWeight.bold)),
-                                  style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(
-                                          color: _adminRed),
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 14),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(
-                                                  10))))),
-                        ],
-                      ]),
+                                            BorderRadius.circular(10)),
+                                    child: const Icon(
+                                        Icons.system_update_rounded,
+                                        color: _adminAccent,
+                                        size: 24)),
+                                const SizedBox(width: 12),
+                                Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text('Force Update',
+                                          style: TextStyle(
+                                              color: _adminText,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold)),
+                                      Text(
+                                          _hasUpdate
+                                              ? 'Update is active'
+                                              : 'No update configured',
+                                          style: TextStyle(
+                                              color: _hasUpdate
+                                                  ? _adminGreen
+                                                  : _adminTextDim,
+                                              fontSize: 12)),
+                                    ]),
+                              ]),
+                              const SizedBox(height: 20),
+                              TextField(
+                                  controller: _infoCtrl,
+                                  maxLines: 3,
+                                  style: const TextStyle(color: _adminText),
+                                  decoration: InputDecoration(
+                                    hintText:
+                                        'Update info (shown to users)',
+                                    hintStyle: const TextStyle(
+                                        color: _adminTextDim, fontSize: 13),
+                                    filled: true,
+                                    fillColor: _adminBg,
+                                    border: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10),
+                                        borderSide: BorderSide.none),
+                                    focusedBorder: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10),
+                                        borderSide: const BorderSide(
+                                            color: _adminAccent)),
+                                  )),
+                              const SizedBox(height: 12),
+                              TextField(
+                                  controller: _linkCtrl,
+                                  style: const TextStyle(color: _adminText),
+                                  decoration: InputDecoration(
+                                    hintText: 'Download link (APK URL)',
+                                    hintStyle: const TextStyle(
+                                        color: _adminTextDim, fontSize: 13),
+                                    filled: true,
+                                    fillColor: _adminBg,
+                                    border: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10),
+                                        borderSide: BorderSide.none),
+                                    focusedBorder: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10),
+                                        borderSide: const BorderSide(
+                                            color: _adminAccent)),
+                                  )),
+                              const SizedBox(height: 16),
+                              Row(children: [
+                                Expanded(
+                                    child: ElevatedButton.icon(
+                                        onPressed: _saveUpdate,
+                                        icon: const Icon(
+                                            Icons.save_rounded,
+                                            size: 18),
+                                        label: const Text('Save Update',
+                                            style: TextStyle(
+                                                fontWeight:
+                                                    FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                            backgroundColor: _adminAccent,
+                                            foregroundColor: Colors.white,
+                                            padding:
+                                                const EdgeInsets.symmetric(
+                                                    vertical: 14),
+                                            shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                        10))))),
+                                if (_hasUpdate) ...[
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                      child: OutlinedButton.icon(
+                                          onPressed: _deleteUpdate,
+                                          icon: const Icon(
+                                              Icons
+                                                  .delete_outline_rounded,
+                                              size: 18,
+                                              color: _adminRed),
+                                          label: const Text(
+                                              'Remove Update',
+                                              style: TextStyle(
+                                                  color: _adminRed,
+                                                  fontWeight:
+                                                      FontWeight.bold)),
+                                          style: OutlinedButton.styleFrom(
+                                              side: const BorderSide(
+                                                  color: _adminRed),
+                                              padding: const EdgeInsets
+                                                  .symmetric(vertical: 14),
+                                              shape:
+                                                  RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius
+                                                              .circular(
+                                                                  10))))),
+                                ],
+                              ]),
+                            ]),
+                      ),
                     ]),
               ),
       );
@@ -1375,7 +1587,6 @@ class _BroadcastPageState extends State<BroadcastPage> {
       'sentBy': 'Admin',
     });
 
-    // Also add to notifications
     await FirebaseHelper.post('notifications', {
       'message': 'Broadcast: $msg',
       'timestamp': DateTime.now().toIso8601String(),
@@ -1400,13 +1611,13 @@ class _BroadcastPageState extends State<BroadcastPage> {
         appBar: AppBar(
           title: const Text('Broadcast',
               style: TextStyle(fontWeight: FontWeight.bold)),
+          automaticallyImplyLeading: false,
         ),
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Send card
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -1492,7 +1703,6 @@ class _BroadcastPageState extends State<BroadcastPage> {
                       ]),
                 ),
                 const SizedBox(height: 28),
-                // History
                 const Text('Broadcast History',
                     style: TextStyle(
                         color: _adminText,
