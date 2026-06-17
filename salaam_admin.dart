@@ -118,105 +118,80 @@ class _AdminHomeState extends State<AdminHome> {
     BroadcastPage(),
   ];
 
-  final _navItems = const [
-    {'icon': Icons.dashboard_rounded, 'label': 'Dashboard'},
-    {'icon': Icons.article_rounded, 'label': 'Posts'},
-    {'icon': Icons.people_rounded, 'label': 'Users'},
-    {'icon': Icons.system_update_rounded, 'label': 'Update'},
-    {'icon': Icons.campaign_rounded, 'label': 'Broadcast'},
-  ];
-
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Row(children: [
-          // Side Navigation
-          Container(
-            width: 220,
+        backgroundColor: _adminBg,
+        body: _pages[_currentIdx],
+        bottomNavigationBar: Container(
+          decoration: const BoxDecoration(
             color: _adminDark,
-            child: SafeArea(
-              child: Column(children: [
-                // Logo
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                  child: Row(children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: _adminAccent.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(10),
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 8,
+                  offset: Offset(0, -2)),
+            ],
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Row(
+                children: List.generate(5, (i) {
+                  final icons = [
+                    Icons.dashboard_rounded,
+                    Icons.article_rounded,
+                    Icons.people_rounded,
+                    Icons.system_update_rounded,
+                    Icons.campaign_rounded,
+                  ];
+                  final labels = [
+                    'Dashboard',
+                    'Posts',
+                    'Users',
+                    'Update',
+                    'Broadcast',
+                  ];
+                  final active = _currentIdx == i;
+                  return Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _currentIdx = i),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? _adminAccent.withOpacity(0.15)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(icons[i],
+                                  color: active
+                                      ? _adminAccent
+                                      : _adminTextDim,
+                                  size: 22),
+                              const SizedBox(height: 3),
+                              Text(labels[i],
+                                  style: TextStyle(
+                                      color: active
+                                          ? _adminAccent
+                                          : _adminTextDim,
+                                      fontSize: 10,
+                                      fontWeight: active
+                                          ? FontWeight.bold
+                                          : FontWeight.normal)),
+                            ]),
                       ),
-                      child: const Icon(Icons.admin_panel_settings_rounded,
-                          color: _adminAccent, size: 24),
                     ),
-                    const SizedBox(width: 10),
-                    const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Salaam S2',
-                              style: TextStyle(
-                                  color: _adminAccent,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold)),
-                          Text('Admin Panel',
-                              style: TextStyle(
-                                  color: _adminTextDim, fontSize: 11)),
-                        ]),
-                  ]),
-                ),
-                const SizedBox(height: 24),
-                // Nav items
-                ...List.generate(
-                    _navItems.length,
-                    (i) => _navTile(
-                        _navItems[i]['icon'] as IconData,
-                        _navItems[i]['label'] as String,
-                        i)),
-                const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text('v3.0 Admin',
-                      style: TextStyle(
-                          color: _adminTextDim.withOpacity(0.5),
-                          fontSize: 11)),
-                ),
-              ]),
+                  );
+                }),
+              ),
             ),
           ),
-          // Main content
-          Expanded(
-            child: _pages[_currentIdx],
-          ),
-        ]),
-      );
-
-  Widget _navTile(IconData icon, String label, int idx) {
-    final active = _currentIdx == idx;
-    return GestureDetector(
-      onTap: () => setState(() => _currentIdx = idx),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: active ? _adminAccent.withOpacity(0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: active
-              ? Border.all(color: _adminAccent.withOpacity(0.3))
-              : null,
         ),
-        child: Row(children: [
-          Icon(icon,
-              color: active ? _adminAccent : _adminTextDim, size: 20),
-          const SizedBox(width: 12),
-          Text(label,
-              style: TextStyle(
-                  color: active ? _adminAccent : _adminTextDim,
-                  fontSize: 14,
-                  fontWeight:
-                      active ? FontWeight.bold : FontWeight.normal)),
-        ]),
-      ),
-    );
-  }
+      );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -739,8 +714,23 @@ class _UsersPageState extends State<UsersPage> {
   }
 
   Future<void> _toggleActive(String key, bool current) async {
-    await FirebaseHelper.put('users/$key/active', !current);
-    _loadUsers();
+    final success = await FirebaseHelper.put('users/$key/active', !current);
+    if (success) {
+      _loadUsers();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(current ? 'Key deactivated' : 'Key activated!'),
+            backgroundColor: current ? _adminOrange : _adminGreen,
+            behavior: SnackBarBehavior.floating));
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Failed. Check connection.'),
+            backgroundColor: _adminRed,
+            behavior: SnackBarBehavior.floating));
+      }
+    }
   }
 
   Future<void> _banUser(String key) async {
@@ -811,7 +801,7 @@ class _UsersPageState extends State<UsersPage> {
     final keyCtrl = TextEditingController();
     showDialog(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
               backgroundColor: _adminCard,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
@@ -833,14 +823,14 @@ class _UsersPageState extends State<UsersPage> {
                   )),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(dialogContext),
                     child: const Text('Cancel',
                         style: TextStyle(color: _adminTextDim))),
                 ElevatedButton(
                     onPressed: () async {
                       final key = keyCtrl.text.trim();
                       if (key.isEmpty) return;
-                      await FirebaseHelper.put('users/$key', {
+                      final success = await FirebaseHelper.put('users/$key', {
                         'key': key,
                         'name': 'Manual',
                         'active': true,
@@ -850,8 +840,27 @@ class _UsersPageState extends State<UsersPage> {
                             DateTime.now().toIso8601String(),
                         'lastSeen': DateTime.now().toIso8601String(),
                       });
-                      if (context.mounted) Navigator.pop(context);
-                      _loadUsers();
+                      if (dialogContext.mounted) Navigator.pop(dialogContext);
+                      if (success) {
+                        _loadUsers();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text(
+                                      'Key added and activated successfully!'),
+                                  backgroundColor: _adminGreen,
+                                  behavior: SnackBarBehavior.floating));
+                        }
+                      } else {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text(
+                                      'Failed to save key. Check your internet connection.'),
+                                  backgroundColor: _adminRed,
+                                  behavior: SnackBarBehavior.floating));
+                        }
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                         backgroundColor: _adminAccent),
